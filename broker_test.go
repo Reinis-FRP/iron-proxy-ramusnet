@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
-	pb "iron-proxy-ramusnet/internal/transformv1"
+	pb "github.com/Reinis-FRP/iron-proxy-ramusnet/internal/transformv1"
 )
 
 const testUser = "fake-user-marker"

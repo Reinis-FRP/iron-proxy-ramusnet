@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	pb "iron-proxy-ramusnet/internal/transformv1"
+	pb "github.com/Reinis-FRP/iron-proxy-ramusnet/internal/transformv1"
 )
 
 const virtualHost = "ramusnet-session.invalid"

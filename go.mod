@@ -1,4 +1,4 @@
-module iron-proxy-ramusnet
+module github.com/Reinis-FRP/iron-proxy-ramusnet
 
 go 1.25.0
 

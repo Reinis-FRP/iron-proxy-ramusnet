@@ -1,26 +1,16 @@
 # RamusNet session extension for iron-proxy
 
-This extension lets a local helper list RamusNet workspaces. The service logs in and keeps the password, bearer token and cookies on its side. The helper receives workspace names, workspace IDs and data-source IDs. Balances, periods and accounting exports are outside the current prototype.
+List RamusNet accounting workspaces through iron-proxy. The daemon handles login and keeps the password, bearer token and cookies. The Python helper returns each workspace’s name, ID and data-source ID.
 
 ## Install on OpenBSD
 
-Use the package for a persistent service. It installs and tracks the daemon, service script and workspace helper, creates the service account, and provisions the protected credential directory. Run the following in your own terminal. The commands assume the existing iron-proxy setup, including the public CA at `/etc/ssl/iron-proxy-ca.crt`.
+### 1. Build or install the package
 
-### 1. Build or install the local package
-
-If you already have the built package, **skip to the signing block**.
-
-Start in the root of the extension checkout. The `openbsd/make-dist` script bundles the Go sources, `internal/`, module files, Python helper and vendored Go dependencies in `dist/iron-proxy-ramusnet-0.1.0.tar.gz`. Creating the archive requires Go, GNU tar (`gtar`) and gzip.
-
-The commands assume the companion port is installed in `/usr/ports/mystuff/net/iron-proxy-ramusnet`. Its `DISTNAME` supplies the archive basename and the `DISTDIR="$distdir"` argument supplies its directory. The ports framework checks the archive against the port's `distinfo`, extracts it into the configured build directory, and compiles it offline.
+To build the package, run these commands in the private ports overlay. The port fetches the tagged Go module and its dependencies and checks them against `distinfo`. If you already have the package, skip to the signing block.
 
 ```sh
-distdir="$PWD/dist"
-./openbsd/make-dist "$distdir" &&
-    cd /usr/ports/mystuff/net/iron-proxy-ramusnet &&
-    make DISTDIR="$distdir" build &&
-    make DISTDIR="$distdir" test &&
-    make DISTDIR="$distdir" package
+cd /usr/ports/mystuff/net/iron-proxy-ramusnet
+make package
 ```
 
 Use your local package-signing key to sign the package, then verify it and preview the installation. The example uses a key pair named `my-pkg`.
@@ -38,10 +28,10 @@ doas pkg_sign -s signify2 -s /etc/signify/my-pkg.sec -o "$(dirname "$pkgfile")" 
 Verify package ownership of the installed executable.
 
 ```sh
-pkg_info -W /usr/local/sbin/ramusnet-session
+pkg_info -E /usr/local/sbin/ramusnet-session
 ```
 
-Expect `iron-proxy-ramusnet-0.1.0`. The package also owns `/etc/rc.d/ramusnet_session`.
+The owner should be the installed `iron-proxy-ramusnet` package. Its local setup notes are in `/usr/local/share/doc/pkg-readmes/iron-proxy-ramusnet`.
 
 ### 2. Grant your login access to the workspace helper
 

@@ -1,6 +1,6 @@
 # RamusNet session extension for iron-proxy
 
-List RamusNet accounting workspaces through iron-proxy. The daemon handles login and keeps the password, bearer token and cookies. The Python helper returns each workspace’s name, ID and data-source ID.
+Read RamusNet accounts, documents, and financial reports through iron-proxy. The daemon handles login and keeps the password, bearer token and session cookies. Local clients use the packaged Python helper to select a workspace and financial period and request accounting data.
 
 ## Install on OpenBSD
 
@@ -33,7 +33,7 @@ pkg_info -E /usr/local/sbin/ramusnet-session
 
 The owner should be the installed `iron-proxy-ramusnet` package. Its local setup notes are in `/usr/local/share/doc/pkg-readmes/iron-proxy-ramusnet`.
 
-### 2. Grant your login access to the workspace helper
+### 2. Grant your login access to the accounting helper
 
 The package creates the private service account `_ramusnet`, the helper group `_ramusread`, and `/etc/ramusnet-session` owned by `root:_ramusnet` with mode 0750. Confirm these and add your login to the helper group.
 
@@ -43,7 +43,7 @@ ls -ld /etc/ramusnet-session
 doas usermod -G _ramusread "$(id -un)"
 ```
 
-OpenBSD's `usermod -G` appends a group. Log out and back in, then run `id -Gn` and check for `_ramusread` before using the helper. Every process under that login can request a workspace listing. The credential files are readable by the separate service account.
+OpenBSD's `usermod -G` appends a group. Log out and back in, then run `id -Gn` and check for `_ramusread` before using the helper. Any process running under that login can use the helper to read accounting data in the workspaces available to the configured RamusNet account. The credential files are readable by the separate service account.
 
 ### 3. Enter the RamusNet username and password
 
@@ -114,7 +114,7 @@ Find `- name: allowlist` under `transforms`. Inside its `config`, add the follow
           methods: ["CONNECT"]
         - host: ramusnet-session.invalid
           methods: ["POST"]
-          paths: ["/open", "/workspaces"]
+          paths: ["/open", "/workspaces", "/read"]
 ```
 
 In that same `transforms` list, append this item after the existing transforms. Align `- name: grpc` with `- name: allowlist`. The hostname is literal. The proxy handles it locally and the daemon connects to RamusNet over verified HTTPS.
@@ -160,8 +160,19 @@ gobin=$(go env GOBIN)
 
 Go names the executable `iron-proxy-ramusnet` after the module. The tests exercise the login flow with dummy credentials. Keep this user-writable binary for development. Pointing a credential service at it would let the helper user replace the code that reads the password on the next service start.
 
+## Accounting reads
+
+The installed Python helper also exposes `Session` for the finance skill.
+Keep one session open through workspace discovery, period selection and all
+pages of a read or report. Close it in a `finally` block. Read arguments are
+bound to single-use tickets on the lease socket. The daemon accepts named
+accounting operations and constructs the upstream requests. Adding `/read`
+to the synthetic host's POST allowlist enables these operations for members
+of the helper group. Workspace selection may update the last-used context.
+Report preparation creates temporary server-side jobs.
+
 ## How sessions work
 
-A helper keeps its lease socket open and obtains a single-use ticket for each of two operations, `POST /open` and `POST /workspaces`. It presents each ticket through iron-proxy to `ramusnet-session.invalid`. The daemon makes the upstream requests and holds a separate cookie jar and bearer per lease. Closing the socket revokes pending tickets and discards local session state. Upstream expiry follows RamusNet's policy. Leases have a two-minute maximum lifetime, with up to 32 simultaneous leases.
+A helper keeps its lease socket open and obtains a single-use ticket for each call to `POST /open`, `POST /workspaces` or `POST /read`. It presents each ticket through iron-proxy to `ramusnet-session.invalid`. The daemon makes the upstream requests and holds a separate cookie jar and bearer per lease. Closing the socket revokes pending tickets and discards local session state. Upstream expiry follows RamusNet's policy. Leases have a five-minute maximum lifetime, with up to 32 simultaneous leases.
 
 Ticket headers are credentials until consumed or revoked. Keep them out of wire dumps and logs. In iron-proxy 0.61.0, an audit action of `reject` alongside HTTP 200 means the extension supplied the response directly. The generated gRPC bindings in `internal/transformv1` are from that release and include its license.

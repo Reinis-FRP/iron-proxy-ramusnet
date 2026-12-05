@@ -14,8 +14,8 @@ import (
 	"syscall"
 	"time"
 
-	"google.golang.org/grpc"
 	pb "github.com/Reinis-FRP/iron-proxy-ramusnet/internal/transformv1"
+	"google.golang.org/grpc"
 )
 
 func credential(path string) (string, error) {
@@ -79,7 +79,7 @@ func run() error {
 	base, _ := url.Parse(ramusBase)
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
-	b := newBroker(&upstream{base, transport, name, password}, 2*time.Minute)
+	b := newBroker(&upstream{base, transport, name, password}, 5*time.Minute)
 	g := grpc.NewServer()
 	pb.RegisterTransformServiceServer(g, b)
 	defer g.Stop()

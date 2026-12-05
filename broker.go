@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"net"
 	"net/http"
 	"strings"
@@ -27,6 +28,7 @@ type lease struct {
 type ticket struct {
 	lease     *lease
 	operation string
+	read      readRequest
 }
 
 type broker struct {
@@ -63,10 +65,16 @@ func (b *broker) serveLease(c net.Conn) {
 	}()
 	c.SetDeadline(end)
 	scanner := bufio.NewScanner(c)
-	scanner.Buffer(make([]byte, 64), 64)
+	scanner.Buffer(make([]byte, 256), 32<<10)
 	for scanner.Scan() {
 		op := scanner.Text()
-		if op != "open" && op != "workspaces" {
+		var read readRequest
+		if payload, ok := strings.CutPrefix(op, "read "); ok {
+			if json.Unmarshal([]byte(payload), &read) != nil || read.Op == "" {
+				return
+			}
+			op = "read"
+		} else if op != "open" && op != "workspaces" {
 			return
 		}
 		var random [32]byte
@@ -76,7 +84,7 @@ func (b *broker) serveLease(c net.Conn) {
 		b.mu.Lock()
 		delete(b.tickets, prev)
 		prev = hex.EncodeToString(random[:])
-		b.tickets[prev] = ticket{l, op}
+		b.tickets[prev] = ticket{l, op, read}
 		b.mu.Unlock()
 		if _, err := c.Write([]byte(prev + "\n")); err != nil {
 			return
@@ -106,7 +114,7 @@ func (b *broker) TransformRequest(ctx context.Context, in *pb.TransformRequestRe
 		return denied, nil
 	}
 	path := strings.TrimPrefix(r.Url, "https://"+virtualHost)
-	if path != "/open" && path != "/workspaces" {
+	if path != "/open" && path != "/workspaces" && path != "/read" {
 		return denied, nil
 	}
 	var tokens []string
@@ -149,6 +157,11 @@ func (b *broker) TransformRequest(ctx context.Context, in *pb.TransformRequestRe
 			l.active = s
 		}
 		data = []byte(`{"ready":true}`)
+	case "read":
+		if l.active == nil {
+			return denied, nil
+		}
+		data, err = l.active.read(ctx, t.read)
 	case "workspaces":
 		if l.active == nil {
 			return denied, nil

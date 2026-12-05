@@ -29,9 +29,16 @@ type upstream struct {
 }
 
 type session struct {
-	upstream *upstream
-	http     *http.Client
-	token    string
+	upstream   *upstream
+	http       *http.Client
+	token      string
+	tree       []treeNode
+	periodsFor string
+	available  []period
+	selected   string
+	job        url.Values
+	statements map[string]bool
+	remainder  []byte
 }
 
 func (u *upstream) newSession() *session {
@@ -112,11 +119,27 @@ func validID(id json.RawMessage) bool {
 
 var regexpID = regexp.MustCompile("^[0-9]+$")
 
-func (s *session) workspaces(ctx context.Context) ([]byte, error) {
+type treeNode struct {
+	workspace
+	Text     string
+	Node     json.RawMessage `json:"id"`
+	Children []treeNode
+	Period   json.RawMessage `json:"financialPeriodId"`
+}
+
+func (n treeNode) label() string {
+	name := n.Text
+	if name == "" {
+		name = n.Name
+	}
+	return strings.Join(strings.Fields(html.UnescapeString(htmlTag.ReplaceAllString(name, ""))), " ")
+}
+
+func (s *session) loadTree(ctx context.Context, q url.Values) ([]treeNode, error) {
 	var raw json.RawMessage
-	addr := s.upstream.base.JoinPath("loaders/loadJSONtoUserWorkspaces.jsp").String() + "?node=root"
-	if s.call(ctx, "GET", addr, nil, true, &raw) != nil {
-		return nil, errUpstream
+	addr := s.upstream.base.JoinPath("loaders/loadJSONtoUserWorkspaces.jsp").String() + "?" + q.Encode()
+	if err := s.call(ctx, "GET", addr, nil, true, &raw); err != nil {
+		return nil, err
 	}
 	if len(raw) > 0 && raw[0] == '{' {
 		var wrapper struct{ Rows json.RawMessage }
@@ -125,23 +148,30 @@ func (s *session) workspaces(ctx context.Context) ([]byte, error) {
 		}
 		raw = wrapper.Rows
 	}
-	var rows []struct {
-		workspace
-		Text string
-	}
+	var rows []treeNode
 	if json.Unmarshal(raw, &rows) != nil || rows == nil {
 		return nil, errUpstream
 	}
-	result := make([]workspace, 0, len(rows))
-	for _, r := range rows {
+	return rows, nil
+}
+
+func (s *session) workspaces(ctx context.Context) ([]byte, error) {
+	if s.selected != "" {
+		return nil, errUpstream
+	}
+	tree, err := s.loadTree(ctx, url.Values{"node": {"root"}})
+	if err != nil {
+		return nil, err
+	}
+	result := make([]workspace, 0, len(tree))
+	for _, r := range tree {
 		if !validID(r.ID) || !validID(r.Source) {
 			return nil, errUpstream
 		}
-		if r.Text != "" {
-			r.Name = r.Text
-		}
-		r.Name = strings.Join(strings.Fields(html.UnescapeString(htmlTag.ReplaceAllString(r.Name, ""))), " ")
-		result = append(result, r.workspace)
+		w := r.workspace
+		w.Name = r.label()
+		result = append(result, w)
 	}
+	s.tree = tree
 	return json.Marshal(result)
 }

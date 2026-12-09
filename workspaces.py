@@ -3,17 +3,53 @@ import argparse
 import base64
 import http.client
 import json
+from pathlib import Path
 import re
 import socket
 import ssl
 import sys
+import tomllib
+from urllib.parse import urlsplit
 
 HOST = "ramusnet-session.invalid"
 
 
+class RegistryError(ValueError):
+    pass
+
+
+def registry_settings():
+    path = Path("/etc/iron-proxy/services.toml")
+    try:
+        with path.open("rb") as stream:
+            config = tomllib.load(stream)
+        proxy = config["proxy"]
+        endpoint = urlsplit(proxy["url"])
+        if (endpoint.scheme != "http" or endpoint.hostname != "127.0.0.1"
+                or endpoint.username is not None or not endpoint.port
+                or endpoint.path not in ("", "/") or endpoint.query or endpoint.fragment):
+            raise ValueError
+        route = config["services"]["ramusnet"]
+        if route["method"] != "POST" or route["url"].rstrip("/") != "https://" + HOST:
+            raise ValueError
+        lease, ca = route["lease_socket"], proxy["ca_file"]
+        if not Path(lease).is_absolute() or not Path(ca).is_absolute():
+            raise ValueError
+        return lease, endpoint.port, ca
+    except (OSError, KeyError, TypeError, ValueError, AttributeError):
+        raise RegistryError(f"Check [proxy] and [services.ramusnet] in {path}") from None
+
+
 class Session:
-    def __init__(self, lease_socket="/var/run/ramusnet/helpers/lease.sock",
-                 proxy_port=8080, ca="/etc/ssl/iron-proxy-ca.crt"):
+    def __init__(self, lease_socket=None, proxy_port=None, ca=None):
+        if lease_socket is None or proxy_port is None or ca is None:
+            lease, port, cert = registry_settings()
+            if lease_socket is None:
+                lease_socket = lease
+            if proxy_port is None:
+                proxy_port = port
+            if ca is None:
+                ca = cert
         self.context = ssl.create_default_context(cafile=ca)
         self.port = proxy_port
         self.lease = socket.socket(socket.AF_UNIX)
@@ -86,7 +122,7 @@ class Session:
             request = {"op": "next"}
 
 
-def workspaces(lease_socket, proxy_port, ca):
+def workspaces(lease_socket=None, proxy_port=None, ca=None):
     session = Session(lease_socket, proxy_port, ca)
     try:
         return session.workspaces()
@@ -96,11 +132,13 @@ def workspaces(lease_socket, proxy_port, ca):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--lease-socket", required=True)
-    parser.add_argument("--proxy-port", type=int, default=8080)
-    parser.add_argument("--ca", default="/etc/ssl/iron-proxy-ca.crt")
+    parser.add_argument("--lease-socket")
+    parser.add_argument("--proxy-port", type=int)
+    parser.add_argument("--ca")
     args = parser.parse_args()
     try:
         print(json.dumps(workspaces(args.lease_socket, args.proxy_port, args.ca), ensure_ascii=False))
+    except RegistryError as exc:
+        sys.exit(str(exc))
     except (OSError, ValueError, http.client.HTTPException):
         sys.exit("Workspace listing failed. Check the lease socket, proxy, CA, and upstream login.")

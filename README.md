@@ -140,13 +140,22 @@ Expect `iron_proxy(ok)`. If the edit prevents startup, restore the saved configu
 
 ### 6. Run the first live workspace lookup
 
+Add this table to `/etc/iron-proxy/services.toml` if it is missing. The existing `[proxy]` table supplies the CONNECT listener and the public CA path for all clients.
+
+```toml
+[services.ramusnet]
+method = "POST"
+url = "https://ramusnet-session.invalid"
+lease_socket = "/var/run/ramusnet/helpers/lease.sock"
+```
+
 Run the packaged helper as your ordinary user. This initiates a real login to RamusNet and prints a JSON list containing private workspace information.
 
 ```sh
-python3 /usr/local/share/iron-proxy-ramusnet/workspaces.py --lease-socket /var/run/ramusnet/helpers/lease.sock
+python3 /usr/local/share/iron-proxy-ramusnet/workspaces.py
 ```
 
-The defaults are port `8080` on `127.0.0.1` and the public CA at `/etc/ssl/iron-proxy-ca.crt`. Use `--proxy-port` and `--ca` if your installation uses different values. The helper needs only the public CA and access to its socket.
+The helper reads the registry on startup. It uses the referenced CA file directly. The `--lease-socket`, `--proxy-port`, and `--ca` options override individual settings; passing all three also supports isolated tests.
 
 ## Development with go install
 
